@@ -1,0 +1,67 @@
+services:
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2019-latest
+    container_name: dicri-mssql
+    environment:
+      - ACCEPT_EULA=Y
+      - SA_PASSWORD=Password123!
+      - MSSQL_PID=Developer
+    ports:
+      - "1433:1433"
+    volumes:
+      - mssql-data:/var/opt/mssql
+    networks:
+      - dicri-network
+
+  mssql-init:
+    image: mcr.microsoft.com/mssql-tools
+    container_name: dicri-init
+    depends_on:
+      - mssql
+    networks:
+      - dicri-network
+    volumes:
+      - init-scripts:/scripts
+    entrypoint: >
+      bash -c " echo 'Esperando a que SQL Server esté listo (60 segundos)...' && sleep 60 && echo 'Descargando script de inicialización desde Gist...' && curl -L -o /scripts/init.sql https://gist.githubusercontent.com/doclaag/39f33b84e8c34f52d22aaac64746a862/raw && echo 'Ejecutando script de inicialización...' && /opt/mssql-tools/bin/sqlcmd -S mssql -U sa -P 'Password123!' -i /scripts/init.sql && echo '✅ Base de datos inicializada correctamente' || echo '❌ Error al inicializar base de datos' "
+    restart: "no"
+
+  backend:
+    image: doclaag/dicri-backend-luis-alonzo:latest
+    container_name: dicri-backend
+    depends_on:
+      - mssql
+      - mssql-init
+    environment:
+      - DB_SERVER=mssql
+      - DB_USER=sa
+      - DB_PASSWORD=Password123!
+      - DB_DATABASE=DICRI_DB
+      - PORT=3000
+    ports:
+      - "3000:3000"
+    networks:
+      - dicri-network
+    restart: unless-stopped
+    command: sh -c "sleep 70 && npm start"
+
+  frontend:
+    image: doclaag/dicri-frontend-luis-alonzo:latest
+    container_name: dicri-frontend
+    depends_on:
+      - backend
+    environment:
+      - VITE_API_URL=http://localhost:3000
+    ports:
+      - "5173:5173"
+    networks:
+      - dicri-network
+    restart: unless-stopped
+
+networks:
+  dicri-network:
+    driver: bridge
+
+volumes:
+  mssql-data:
+  init-scripts:
